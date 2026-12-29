@@ -25,7 +25,7 @@ model-index:
     metrics:
     - type: cer
       value: 2.16
-      name: Character Error Rate (student, voices F+M)
+      name: Character Error Rate (student, voices female+male)
     - type: cer
       value: 1.4
       name: Character Error Rate (teacher reference)
@@ -37,8 +37,9 @@ model-index:
 A 4.5M-parameter Chinese text-to-speech model trained **from scratch** with the
 [tiny-voca](https://github.com/n4ze3m/tiny-voca) architecture: a FastSpeech2-style
 acoustic model with a built-in source-filter waveform synthesizer — text in,
-24 kHz audio out, no separate neural vocoder. It has two fixed voices, `F` (female)
-and `M` (male), and reads Chinese text through a dedicated front end.
+24 kHz audio out, no separate neural vocoder. It has two fixed voices,
+`female` and `male` (aliases of the checkpoint speaker keys `F` and `M`),
+and reads Chinese text through a dedicated front end.
 
 > Community language model of the tiny-voca family. This is **not** an official
 > tiny-voca release.
@@ -46,7 +47,7 @@ and `M` (male), and reads Chinese text through a dedicated front end.
 | | |
 |---|---|
 | Parameters | 4,545,355 |
-| Voices | `F` (female), `M` (male) |
+| Voices | `female` (`F`), `male` (`M`) |
 | Output | 24 kHz mono |
 | Input | Chinese text, via the bundled front end (115-symbol inventory) |
 | Pretrained weights in the model | None (trained from scratch) |
@@ -76,7 +77,7 @@ and `M` (male), and reads Chinese text through a dedicated front end.
 | File | Size | Contents |
 |---|---:|---|
 | `tiny-voca-zh.pt` | 18.2 MB | PyTorch weights, float32 (SHA256 `862293aaf5e97fdc8ed01d9d774603dc21e03d3642f188f651e20a92fbeef722`) |
-| `config.json` | | Model settings (24 kHz, 115 symbols, voices `F`/`M`) |
+| `config.json` | | Model settings (24 kHz, 115 symbols, speaker keys `F`/`M`) |
 | `zh_config.json` | | Front-end annotation settings |
 | `src/tiny_voca/` | | Full training / inference / export code |
 | `samples/` | | One fixed sample per voice |
@@ -88,16 +89,32 @@ and `M` (male), and reads Chinese text through a dedicated front end.
 
 One fixed sample per voice:
 
-- Voice `F`: [sample_F.wav](samples/sample_F.wav)
-- Voice `M`: [sample_M.wav](samples/sample_M.wav)
+- Voice `female` (`F`): [sample_F.wav](samples/sample_F.wav)
+- Voice `male` (`M`): [sample_M.wav](samples/sample_M.wav)
 
 ## Installation
+
+With `uv`, one command installs the project and its CLI commands into an isolated
+environment. `pyproject.toml` pins PyTorch to the CPU-only wheel index, so no CUDA
+dependencies are downloaded:
+
+```bash
+uv tool install -e .
+```
+
+Run the command again after changing `pyproject.toml`.
+
+For a virtual environment instead:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+Plain `pip` does not read uv's index settings. To avoid CUDA wheels there, install
+CPU-only PyTorch first:
+`pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 ## Python inference
 
@@ -112,7 +129,7 @@ os.environ["TINY_VOCA_FRONTEND"] = "zh"
 from tiny_voca.infer import load_model, speak_text, limit_peak
 
 model = load_model("tiny-voca-zh.pt", "cuda")  # use "cpu" if no GPU
-wave, _ = speak_text(model, "她在笔记本上写下一行字：明天会更好。", "F")
+wave, _ = speak_text(model, "她在笔记本上写下一行字：明天会更好。", "female")
 sf.write("out.wav", limit_peak(wave).numpy(), model.config.sample_rate, subtype="FLOAT")
 ```
 
@@ -122,20 +139,80 @@ sf.write("out.wav", limit_peak(wave).numpy(), model.config.sample_rate, subtype=
 PYTHONPATH=src TINY_VOCA_FRONTEND=zh python -m tiny_voca.infer \
   --checkpoint tiny-voca-zh.pt \
   --text "她在笔记本上写下一行字：明天会更好。" \
-  --voice F \
+  --voice female \
   --device cuda \
   --output out.wav
 ```
 
-Use `--voice M` for the male voice. Replace `--device cuda` with `--device cpu`
+Use `--voice male` for the male voice. Replace `--device cuda` with `--device cpu`
 if no GPU is available. The CLI can also take `--text-file` for longer input.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--voice` | `F` | `F` or `M` |
+| `--voice` | `female` | `female` or `male` (aliases `F`/`M`, `f`/`m`, `女`/`男`, `女声`/`男声`) |
 | `--speed` | 1.0 | Speaking rate |
 | `--pitch-shift` | 0 | Added to log F0. 0.058 is about one semitone. |
 | `--pitch-range` | 1.0 | Scales pitch movement around the utterance mean. |
+| `--max-chunk-tokens` | 100 | Long text is split into utterances of at most this many phoneme tokens. |
+
+## OpenAI-compatible API server
+
+The repository includes a small OpenAI-compatible HTTP server:
+
+```bash
+# after `uv tool install -e .` (or set TINY_VOCA_CHECKPOINT=/path/to/tiny-voca-zh.pt)
+tiny-voca-zh-server --host 127.0.0.1 --port 22088 --device cpu
+
+# or from the repository root with dependencies installed:
+PYTHONPATH=src python -m tiny_voca.server --host 127.0.0.1 --port 22088 --device cpu
+```
+
+Open <http://127.0.0.1:22088/> for a minimal browser demo, or use the
+OpenAI-style endpoint:
+
+```bash
+curl -sS http://127.0.0.1:22088/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"tiny-voca-zh","input":"你好，欢迎使用。","voice":"female","response_format":"wav"}' \
+  -o speech.wav
+```
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:22088/v1", api_key="not-needed")
+reply = client.audio.speech.create(
+    model="tiny-voca-zh",
+    voice="female",
+    input="你好，欢迎使用 tiny-voca-zh。",
+    response_format="wav",
+)
+open("speech.wav", "wb").write(reply.content)
+```
+
+- **Endpoint:** `POST /v1/audio/speech`; also `GET /v1/models` (lists the
+  loaded model `tiny-voca-zh`), `GET /v1/voices` (and `GET /v1/audio/voices`),
+  `GET /health`, `GET /docs`.
+- **Request fields:** `input` (required), `voice` (`female` / `male`, default `female`),
+  `response_format` (`wav`, `mp3`, `opus`, `aac`, `flac`, `pcm`; default `wav`),
+  `speed` (0.25–4.0; default 1.0), `model` (accepted for OpenAI client
+  compatibility and currently ignored; default `tiny-voca-zh`), plus optional
+  `pitch_shift`, `pitch_range` and `stream`. Extra OpenAI fields are ignored.
+- **Voices:** `female` / `male`, case-insensitive. Aliases `F`/`M`,
+  `f`/`m`, `女`/`男` and `女声`/`男声` resolve to the checkpoint speakers
+  `F`/`M`. OpenAI voice names such as `alloy` or `nova` are not accepted.
+- **Formats:** `wav`, `flac` and raw 24 kHz 16-bit mono `pcm` work without
+  extra tools; `mp3`, `opus` and `aac` use `ffmpeg` if it is on `PATH`.
+- **Options:** `--checkpoint PATH` (or `TINY_VOCA_CHECKPOINT`), `--device cpu|cuda|auto`
+  (or `TINY_VOCA_DEVICE`), `--host`, `--port`, `--max-input-chars` (or
+  `TINY_VOCA_MAX_INPUT_CHARS`, default 10000).
+- **Robust text handling:** long input is split at newlines, Chinese/English
+  sentence marks, commas and word boundaries into short utterances (100 phoneme
+  tokens by default) to keep quality stable; full-width characters, ASCII
+  punctuation, numbers, dates, times, percentages, fractions and `¥`/`$`
+  prices are normalised to Chinese; emoji, Latin letters and other unsupported
+  characters are skipped instead of raising errors. If nothing pronounceable
+  remains, the API returns a clear `400` error.
 
 ## Evaluation
 
@@ -144,9 +221,9 @@ both voices), measured with Paraformer ASR and character error rate:
 
 | Model | CER |
 |---|---:|
-| Student (`F`+`M`) | 2.16% |
-| Student voice `F` | 2.52% |
-| Student voice `M` | 1.80% |
+| Student (`female`+`male`) | 2.16% |
+| Student voice `female` | 2.52% |
+| Student voice `male` | 1.80% |
 | Teacher | 1.40% |
 
 The detailed per-sentence JSON is in `eval/cer_result.json`.
@@ -157,9 +234,15 @@ The detailed per-sentence JSON is in `eval/cer_result.json`.
   ambiguously (`xing` may lean toward `heng`/`hang`).
 - The front-end avoids several dictionary-context weaknesses in training data,
   but some rare polyphone contexts remain imperfect.
-- The model is a two-voice read-aloud TTS. It does not support emotion/style
-  control and does not automatically split long documents beyond the
-  sentence/phrase splitting in the inference code.
+- The model is a two-voice read-aloud TTS and does not support emotion/style
+  control. Long input is automatically split into short utterances (100 phoneme
+  tokens by default, about 40 Chinese characters) because quality drops sharply
+  on longer single utterances; `speak_text` / `--max-chunk-tokens` / `max_tokens`
+  control this.
+- The Chinese front end reads Chinese text. Emoji, Latin letters and other
+  unsupported characters are skipped; full-width variants, common punctuation
+  and number formats are normalised automatically. For English text use the
+  upstream English model.
 - All CER numbers are ASR-based measurements, not human word-by-word transcription.
 
 ## License and attribution

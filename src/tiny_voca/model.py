@@ -21,7 +21,6 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from .config import Config
-from .text import PHONE_IDS, SYMBOL_TO_ID, VOWELS
 
 
 class UtteranceTooLong(ValueError):
@@ -240,8 +239,10 @@ class SourceFilter(nn.Module):
 
 class TinyVoca(nn.Module):
     def __init__(self, config=None):
+        # Imported here rather than at module import time so the front end can
+        # still be selected by TINY_VOCA_FRONTEND after importing the package.
+        from .text import PHONE_IDS, SYMBOL_TO_ID, SYMBOLS, VOWELS
         if config is None:
-            from .text import SYMBOLS
             config = Config(vocab_size=len(SYMBOLS))
         super().__init__()
         self.config = c = config

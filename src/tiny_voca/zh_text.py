@@ -1,6 +1,7 @@
 """Chinese front end for tiny-voca (front-end version zh-1).
 
-Pipeline: number normalization (cn2an; years read digit by digit) -> jieba
+Pipeline: Unicode/punctuation normalization and unsupported-character
+filtering -> number normalization (cn2an; years read digit by digit) -> jieba
 segmentation -> pypinyin initial/final per character -> erhua merge ->
 tone sandhi (third-tone runs, yi, bu) -> tokens.
 
@@ -11,6 +12,7 @@ mirroring how the English front end carries lexical stress. Word boundaries
 sequence is wrapped in <bos>/<eos>, exactly like the English tokenize().
 """
 import re
+import unicodedata
 
 import cn2an
 import jieba
@@ -32,7 +34,10 @@ ZH_PHONES = ZH_INITIALS + ZH_FINALS
 ZH_VOICELESS = frozenset(('p', 't', 'k', 'f', 's', 'sh', 'x', 'h', 'c', 'ch'))
 
 _PUNCT_SET = frozenset(ZH_PUNCTUATION)
-_ASCII_PUNCT = {',': '，', '.': '。', '?': '？', '!': '！', ';': '；', ':': '：'}
+_ASCII_PUNCT = {
+    ',': '，', '.': '。', '?': '？', '!': '！', ';': '；', ':': '：',
+    '(': '（', ')': '）', '-': '—', '–': '—', '―': '—',
+}
 
 # Word-level reading overrides (exception dictionary).
 OVERRIDES = {
@@ -64,19 +69,95 @@ def _hang_flip(syls):
 
 
 def _digitwise(s):
-    return ''.join(cn2an.an2cn(d) for d in s)
+    return ''.join(cn2an.an2cn(d) if d.isdigit() else d for d in s)
+
+
+def _number_to_cn(token):
+    if (len(token) > 1 and token[0] == '0') or len(token) > 10:
+        return _digitwise(token)
+    try:
+        return cn2an.an2cn(token)
+    except Exception:
+        return _digitwise(token)
+
+
+def _decimal_to_cn(token):
+    whole, frac = token.split('.', 1)
+    if len(whole) > 10:
+        return _digitwise(whole) + '点' + _digitwise(frac)
+    try:
+        return cn2an.an2cn(token)
+    except Exception:
+        return _digitwise(whole) + '点' + _digitwise(frac)
+
+
+def _minute_to_cn(token):
+    return _digitwise(token) if len(token) > 1 and token[0] == '0' else _number_to_cn(token)
 
 
 def normalize_numbers(text):
-    text = re.sub(r'(?<!\d)(\d{1,2}):(\d{2})(?!\d)',
-                  lambda m: cn2an.an2cn(m.group(1)) + '点' + cn2an.an2cn(m.group(2)), text)
-    text = re.sub(r'(\d+(?:\.\d+)?)%',
-                  lambda m: '百分之' + cn2an.an2cn(m.group(1)), text)
-    text = re.sub(r'(?<!\d)(\d{4})年',
-                  lambda m: _digitwise(m.group(1)) + '年', text)
-    text = re.sub(r'\d+\.\d+', lambda m: cn2an.an2cn(m.group(0)), text)
-    text = re.sub(r'\d+', lambda m: cn2an.an2cn(m.group(0)), text)
+    text = re.sub(r'[¥￥]\s*(\d+(?:,\d{3})*(?:\.\d+)?)',
+                  lambda m: m.group(1).replace(',', '') + '元', text)
+    text = re.sub(r'\$\s*(\d+(?:,\d{3})*(?:\.\d+)?)',
+                  lambda m: m.group(1).replace(',', '') + '美元', text)
+    text = re.sub(r'(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:℃|°C|°c)',
+                  lambda m: m.group(1).replace(',', '') + '摄氏度', text)
+
+    def date_repl(m):
+        year, month, day = m.group(1), int(m.group(2)), int(m.group(3))
+        return _digitwise(year) + '年' + _number_to_cn(str(month)) + '月' + _number_to_cn(str(day)) + '日'
+
+    text = re.sub(r'(?<!\d)(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?!\d)', date_repl, text)
+
+    def time_repl(m):
+        out = _number_to_cn(m.group(1)) + '点' + _minute_to_cn(m.group(2)) + '分'
+        if m.group(3):
+            out += _minute_to_cn(m.group(3)) + '秒'
+        return out
+
+    text = re.sub(r'(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)', time_repl, text)
+    text = re.sub(r'(\d+(?:,\d{3})*(?:\.\d+)?)\s*%',
+                  lambda m: '百分之' + (_decimal_to_cn(m.group(1).replace(',', ''))
+                                       if '.' in m.group(1) else _number_to_cn(m.group(1).replace(',', ''))), text)
+    text = re.sub(r'(?<!\d)(\d{4})年', lambda m: _digitwise(m.group(1)) + '年', text)
+    text = re.sub(r'(?<!\d)(\d+)/(\d+)(?!\d)',
+                  lambda m: _number_to_cn(m.group(2)) + '分之' + _number_to_cn(m.group(1)), text)
+    text = re.sub(r'(\d+(?:\.\d+)?)\s*[-~～]\s*(\d+(?:\.\d+)?)', r'\1至\2', text)
+    text = re.sub(r'(?<![\d.])-(\d+(?:\.\d+)?)', r'负\1', text)
+    text = re.sub(r'(?<!\d)(\d{1,3}(?:,\d{3})+)(\.\d+)?(?!\d)',
+                  lambda m: m.group(1).replace(',', '') + (m.group(2) or ''), text)
+    text = re.sub(r'(?<!\d)(\d+\.\d+)', lambda m: _decimal_to_cn(m.group(0)), text)
+    text = re.sub(r'\d+', lambda m: _number_to_cn(m.group(0)), text)
     return text
+
+
+def _is_cjk(char):
+    code = ord(char)
+    return (0x3400 <= code <= 0x4DBF or 0x4E00 <= code <= 0x9FFF
+            or 0xF900 <= code <= 0xFAFF)
+
+
+def normalize_text(text):
+    """Normalise common input forms and drop characters the model cannot read.
+    Full-width forms, numbers, dates, times, units and ASCII punctuation are
+    converted to the Chinese front end's conventions. Emoji, Latin letters and
+    other unsupported symbols become word breaks instead of raising errors."""
+    text = unicodedata.normalize('NFKC', text)
+    text = re.sub(r'\.{2,}', '…', text)
+    text = normalize_numbers(text)
+    out = []
+    for char in text:
+        if char in _PUNCT_SET:
+            out.append(char)
+        elif char in _ASCII_PUNCT:
+            out.append(_ASCII_PUNCT[char])
+        elif _is_cjk(char):
+            out.append(char)
+        elif char.isspace():
+            out.append(' ')
+        else:
+            out.append(' ')
+    return re.sub(r'\s+', ' ', ''.join(out)).strip()
 
 
 def _split_final(final_with_tone):
@@ -99,7 +180,11 @@ def _word_syllables(word):
     out = []
     for c, (i1,), (f1,) in zip(word, ini, fin):
         base, tone = _split_final(f1)
-        out.append({'char': c, 'initial': i1, 'final': base, 'tone': tone})
+        base = base.replace('v', 'ü')
+        if (i1 not in ZH_INITIALS and i1 != '') or base not in ZH_FINALS_BASE:
+            out.append({'char': c, 'initial': None, 'final': None, 'tone': 0})
+        else:
+            out.append({'char': c, 'initial': i1, 'final': base, 'tone': tone})
     return out
 
 
@@ -139,8 +224,7 @@ def zh_items(text):
       ('punct', char)                          punctuation token
       ('sp',)                                  jieba word boundary
     Sandhi is already applied to the stresses."""
-    text = normalize_numbers(text)
-    text = ''.join(_ASCII_PUNCT.get(c, c) for c in text)
+    text = normalize_text(text)
     raw = []  # ('syl', syllable) | ('punct', char) | ('sp',)
     first_word = True
     for word in jieba.cut(text):
@@ -157,13 +241,15 @@ def zh_items(text):
         syls = _word_syllables(word)
         merged = []
         for s in syls:
-            if s['char'] == '儿' and merged and len(word) > 1:
+            if (s['char'] == '儿' and merged and len(word) > 1
+                    and merged[-1]['initial'] is not None):
                 merged[-1]['final'] = merged[-1]['final'] + 'r'
                 merged[-1]['erhua'] = True
                 continue
             merged.append(s)
         for s in merged:
-            raw.append(('syl', s))
+            if s['initial'] is not None:
+                raw.append(('syl', s))
     _hang_flip([rest[0] for kind, *rest in raw if kind == 'syl'])
     # sandhi per punctuation-delimited segment
     seg = []
@@ -183,12 +269,9 @@ def zh_items(text):
         else:
             s = rest[0]
             toks = []
-            if s['initial'] is None:
-                toks.append(('<unk>', 0))
-            else:
-                if s['initial']:
-                    toks.append((s['initial'], 0))
-                toks.append((s['final'].replace('v', 'ü'), s['tone']))
+            if s['initial']:
+                toks.append((s['initial'], 0))
+            toks.append((s['final'].replace('v', 'ü'), s['tone']))
             items.append(('char', s['char'], toks))
             if s.get('erhua'):
                 items.append(('erhua', '儿', []))
