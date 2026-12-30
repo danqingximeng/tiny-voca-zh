@@ -153,7 +153,8 @@ if no GPU is available. The CLI can also take `--text-file` for longer input.
 | `--speed` | 1.0 | Speaking rate |
 | `--pitch-shift` | 0 | Added to log F0. 0.058 is about one semitone. |
 | `--pitch-range` | 1.0 | Scales pitch movement around the utterance mean. |
-| `--max-chunk-tokens` | 100 | Long text is split into utterances of at most this many phoneme tokens. |
+| `--max-chunk-tokens` | 100 | Hard ceiling for packed chunks; longer unpunctuated clauses are split into words. |
+| `--join-chunk-tokens` | 50 | Stop joining clauses or words once a chunk reaches this many tokens. |
 
 ## OpenAI-compatible API server
 
@@ -206,13 +207,18 @@ open("speech.wav", "wb").write(reply.content)
 - **Options:** `--checkpoint PATH` (or `TINY_VOCA_CHECKPOINT`), `--device cpu|cuda|auto`
   (or `TINY_VOCA_DEVICE`), `--host`, `--port`, `--max-input-chars` (or
   `TINY_VOCA_MAX_INPUT_CHARS`, default 10000).
-- **Robust text handling:** long input is split at newlines, Chinese/English
-  sentence marks, commas and word boundaries into short utterances (100 phoneme
-  tokens by default) to keep quality stable; full-width characters, ASCII
-  punctuation, numbers, dates, times, percentages, fractions and `¥`/`$`
-  prices are normalised to Chinese; emoji, Latin letters and other unsupported
-  characters are skipped instead of raising errors. If nothing pronounceable
-  remains, the API returns a clear `400` error.
+- **Robust text handling:** long input is split at newlines and sentence marks.
+  Clauses are joined until a chunk reaches 50 phoneme tokens (never above 100);
+  a unit already at or above 50 stays on its own. An unpunctuated clause longer
+  than 100 tokens is first split into words, then rejoined by the same rule
+  (a tiny trailing word fragment is folded into the previous chunk while it
+  still fits under 100). Unpunctuated split chunks get a trailing comma for
+  synthesis so their final syllable stays audible. Full-width characters, ASCII punctuation,
+  numbers, dates, times, percentages, fractions and `¥`/`$` prices are
+  normalised to Chinese; curly quotes `“”‘’` are mapped to the corner quotes
+  used in training. Unsupported symbols such as emoji between readable text
+  become a short pause; leading, trailing and zero-width ones are dropped. If
+  nothing pronounceable remains, the API returns a clear `400` error.
 
 ## Evaluation
 
@@ -235,14 +241,15 @@ The detailed per-sentence JSON is in `eval/cer_result.json`.
 - The front-end avoids several dictionary-context weaknesses in training data,
   but some rare polyphone contexts remain imperfect.
 - The model is a two-voice read-aloud TTS and does not support emotion/style
-  control. Long input is automatically split into short utterances (100 phoneme
-  tokens by default, about 40 Chinese characters) because quality drops sharply
-  on longer single utterances; `speak_text` / `--max-chunk-tokens` / `max_tokens`
-  control this.
-- The Chinese front end reads Chinese text. Emoji, Latin letters and other
-  unsupported characters are skipped; full-width variants, common punctuation
-  and number formats are normalised automatically. For English text use the
-  upstream English model.
+  control. Clauses are joined until reaching 50 phoneme tokens (hard ceiling
+  100); an unpunctuated clause above 100 tokens is split into words and
+  rejoined using the same limits. `speak_text` / `--max-chunk-tokens` /
+  `--join-chunk-tokens` / `max_tokens` control this.
+- The Chinese front end reads Chinese text. Unsupported symbols between readable
+  text become short pauses, while leading/trailing and zero-width characters are
+  dropped; full-width variants, common punctuation, curly quotes and number
+  formats are normalised automatically. For English text use the upstream
+  English model.
 - All CER numbers are ASR-based measurements, not human word-by-word transcription.
 
 ## License and attribution

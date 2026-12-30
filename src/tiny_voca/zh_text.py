@@ -1,9 +1,9 @@
 """Chinese front end for tiny-voca (front-end version zh-1).
 
-Pipeline: Unicode/punctuation normalization and unsupported-character
-filtering -> number normalization (cn2an; years read digit by digit) -> jieba
-segmentation -> pypinyin initial/final per character -> erhua merge ->
-tone sandhi (third-tone runs, yi, bu) -> tokens.
+Pipeline: Unicode/punctuation normalization and unsupported-symbol handling ->
+number normalization (cn2an; years read digit by digit) -> jieba segmentation
+-> pypinyin initial/final per character -> erhua merge -> tone sandhi
+(third-tone runs, yi, bu) -> tokens.
 
 A token is one initial or one final. Tone is a parallel feature carried on
 the final token (0 = no tone on this token, 1-4 = tone, 5 = neutral tone),
@@ -38,6 +38,11 @@ _ASCII_PUNCT = {
     ',': '，', '.': '。', '?': '？', '!': '！', ';': '；', ':': '：',
     '(': '（', ')': '）', '-': '—', '–': '—', '―': '—',
 }
+# The checkpoint was trained with the corner quotes already in ZH_PUNCTUATION,
+# so map the mainland curly quotes to their traditional counterparts.
+_CURLY_QUOTES = str.maketrans({'“': '「', '”': '」', '‘': '『', '’': '』'})
+_BREAK = '\x00'
+_CJK = r'\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff'
 
 # Word-level reading overrides (exception dictionary).
 OVERRIDES = {
@@ -138,11 +143,13 @@ def _is_cjk(char):
 
 
 def normalize_text(text):
-    """Normalise common input forms and drop characters the model cannot read.
+    """Normalise common input forms and handle characters the model cannot read.
     Full-width forms, numbers, dates, times, units and ASCII punctuation are
-    converted to the Chinese front end's conventions. Emoji, Latin letters and
-    other unsupported symbols become word breaks instead of raising errors."""
-    text = unicodedata.normalize('NFKC', text)
+    converted to the Chinese front end's conventions; curly quotes are mapped to
+    the corner quotes used by the training corpus. Emoji and other unsupported
+    characters between readable text become a short pause, while leading,
+    trailing and zero-width ones are dropped."""
+    text = unicodedata.normalize('NFKC', text).translate(_CURLY_QUOTES)
     text = re.sub(r'\.{2,}', '…', text)
     text = normalize_numbers(text)
     out = []
@@ -155,9 +162,14 @@ def normalize_text(text):
             out.append(char)
         elif char.isspace():
             out.append(' ')
+        elif unicodedata.category(char) == 'Cf':
+            continue
         else:
-            out.append(' ')
-    return re.sub(r'\s+', ' ', ''.join(out)).strip()
+            out.append(_BREAK)
+    marked = re.sub(r'\x00(?: *\x00)+', _BREAK, ''.join(out))
+    marked = re.sub(rf'(?<=[{_CJK}]) *{_BREAK} *(?=[{_CJK}])', '，', marked)
+    marked = re.sub(r' *\x00 *', '', marked)
+    return re.sub(r'\s+', ' ', marked).strip()
 
 
 def _split_final(final_with_tone):

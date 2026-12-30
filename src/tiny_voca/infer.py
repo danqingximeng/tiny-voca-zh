@@ -10,8 +10,11 @@ from .text import (FRONTEND_VARIABLE, FRONTENDS, NothingToPronounce, frontend,
 
 # The loudest sample of the audio that ``speak_text`` and the command return.
 PEAK = 0.99
-# Utterances longer than this many phoneme tokens are split before synthesis:
-# the model was trained on sentences and quality drops sharply on long inputs.
+# Clauses and split words are packed until reaching this many phoneme tokens;
+# a unit already at or above this limit stays on its own.
+DEFAULT_JOIN_TOKENS = 50
+# Hard ceiling when packing small units and the threshold for splitting an
+# unpunctuated clause at word boundaries.
 DEFAULT_CHUNK_TOKENS = 100
 NOTHING_TO_READ = "nothing in the text could be read (only unsupported characters or punctuation)"
 VOICE_ALIASES = {
@@ -156,15 +159,35 @@ def _word_tokens(text):
     return re.findall(r"\S+\s*", text)
 
 
-def _greedy_join(units, limit):
-    groups, current = [], ""
-    for unit in units:
-        candidate = current + unit
-        if current and _phones_len(candidate) > limit:
-            groups.append(current)
-            current = unit
+def _word_units(text):
+    words = _word_tokens(text)
+    units = []
+    for word in words:
+        if units and _phones_or_none(word) is None:
+            units[-1] += word
         else:
-            current = candidate
+            units.append(word)
+    return units
+
+
+def _join_units(units, join_limit, hard_limit):
+    """Pack small units until reaching ``join_limit``. A unit already at or
+    above ``join_limit`` stays alone instead of merging with neighbours, and no
+    packed group exceeds ``hard_limit``."""
+    groups, current, current_len = [], "", 0
+    for unit in units:
+        unit_len = _phones_len(unit)
+        if (current and current_len < join_limit and unit_len < join_limit
+                and _phones_len(current + unit) <= hard_limit):
+            current += unit
+            current_len = _phones_len(current)
+        else:
+            if current:
+                groups.append(current)
+            current, current_len = unit, unit_len
+        if current and current_len >= join_limit:
+            groups.append(current)
+            current, current_len = "", 0
     if current:
         groups.append(current)
     return groups
@@ -184,64 +207,80 @@ def _split_chars(text, limit):
     return groups
 
 
-def _split_to_limit(text, limit):
-    """Split ``text`` into pieces of at most ``limit`` phoneme tokens,
-    preferring punctuation and word boundaries. Pieces with nothing to pronounce
-    are dropped."""
+def _split_to_limit(text, limit, join_limit):
+    """Split ``text`` into pieces of at most ``limit`` phoneme tokens.
+    Clauses separated by punctuation are joined only up to ``join_limit``;
+    only a single clause longer than ``limit`` is split at word or character
+    boundaries. Pieces with nothing to pronounce are dropped."""
     text = text.strip()
     phones = _phones_or_none(text)
     if phones is None:
         return []
-    if len(phones) <= limit:
+    if len(phones) <= join_limit:
         return [text]
     clauses = _CLAUSE.findall(text)
     if len(clauses) > 1:
-        grouped = _greedy_join(clauses, limit)
-        if len(grouped) > 1 or _phones_len(grouped[0]) < len(phones):
-            out = []
-            for group in grouped:
-                out.extend(_split_to_limit(group, limit))
-            return out
-    words = _word_tokens(text)
+        out = []
+        for group in _join_units(clauses, join_limit, limit):
+            group = group.strip()
+            if _phones_len(group) <= limit:
+                if _phones_or_none(group) is not None:
+                    out.append(group)
+            else:
+                out.extend(_split_to_limit(group, limit, join_limit))
+        return out
+    if len(phones) <= limit:
+        return [text]
+    words = _word_units(text)
     if len(words) > 1:
-        grouped = _greedy_join(words, limit)
-        if len(grouped) > 1 or _phones_len(grouped[0]) < len(phones):
-            out = []
-            for group in grouped:
-                if _phones_len(group) <= limit:
-                    if _phones_or_none(group) is not None:
-                        out.append(group.strip())
-                else:
-                    out.extend(_split_to_limit(group, limit))
-            return out
+        groups = _join_units(words, join_limit, limit)
+        # A word-level split should not end with a tiny fragment; fold it into
+        # the previous chunk when the hard ceiling still allows it.
+        if len(groups) > 1 and _phones_len(groups[-1]) < join_limit // 2:
+            merged = groups[-2] + groups[-1]
+            if _phones_len(merged) <= limit:
+                groups[-2:] = [merged]
+        out = []
+        for group in groups:
+            group = group.strip()
+            if _phones_len(group) <= limit:
+                if _phones_or_none(group) is not None:
+                    out.append(group)
+            else:
+                out.extend(_split_to_limit(group, limit, join_limit))
+        return out
     pieces = _split_chars(text, limit)
     return [piece.strip() for piece in pieces if _phones_or_none(piece) is not None]
 
 
-def _split_for_retry(text, limit):
+def _split_for_retry(text, limit, join_limit):
     phones = _phones_or_none(text)
     if phones is None:
         return []
     target = max(2, len(phones) // 2)
-    parts = _split_to_limit(text, min(limit - 1, target))
+    upper = min(limit - 1, target)
+    parts = _split_to_limit(text, upper, min(join_limit, upper))
     if len(parts) <= 1 and len(text) > 1:
         half = max(1, len(text) // 2)
         parts = [text[:half], text[half:]]
     return [part for part in parts if part.strip()] if len(parts) > 1 else []
 
 
-def chunk_text(text, max_tokens):
+def chunk_text(text, max_tokens=DEFAULT_CHUNK_TOKENS, join_tokens=DEFAULT_JOIN_TOKENS):
     """Split text into utterances of at most ``max_tokens`` phoneme tokens.
-    Newlines and Chinese/English sentence marks define sentence boundaries first,
-    then long sentences are split at clause punctuation, words and characters."""
+    Newlines and Chinese/English sentence marks define sentence boundaries first;
+    punctuation-separated clauses are joined until a chunk reaches
+    ``join_tokens`` (never above ``max_tokens``), and clauses longer than
+    ``max_tokens`` are split into words and rejoined by the same rule."""
     limit = max(2, int(max_tokens))
+    join_limit = max(2, min(int(join_tokens), limit))
     chunks = []
     for line in _LINES.split(text):
         line = line.strip()
         if not line:
             continue
         for sentence in sentences(finished(line)):
-            chunks.extend(_split_to_limit(sentence, limit))
+            chunks.extend(_split_to_limit(sentence, limit, join_limit))
     return chunks
 
 
@@ -278,21 +317,31 @@ def speak(model, text, voice, speed=1.0, pitch_shift=0.0, seed=0, pitch_range=1.
     return wave, phones, details
 
 
+def _with_boundary_pause(text):
+    """Give an unpunctuated chunk a comma before synthesis. The model was trained
+    on utterances ending in punctuation; without a mark its final syllable comes
+    out much weaker, which is audible at a forced mid-sentence split."""
+    return text if finished(text) == text else text + ","
+
+
 def speak_text(model, text, voice, speed=1.0, pitch_shift=0.0, seed=0, pitch_range=1.0, peak=PEAK,
-               max_tokens=None):
+               max_tokens=None, join_tokens=None):
     """Text of any length -> (float waveform tensor, phonemized utterances).
 
-    Text is split into utterances of at most ``max_tokens`` tokens (default
-    ``DEFAULT_CHUNK_TOKENS``, well below the model's positional limit because
-    quality degrades on very long utterances), preferring sentence and clause
-    boundaries. A text that ends without a mark gets a full stop (``finished``).
-    Unsupported characters are skipped by the Chinese front end; when nothing at
-    all can be read, ``NothingToPronounce`` is raised. Utterances that still
-    exceed the frame limit (for example at a very slow speed) are split further.
-    The audio is scaled down as a whole when it peaks above
-    ``peak``, so that it can be saved as 16-bit samples without clipping;
-    ``peak=None`` returns the model's output as it is."""
+    Punctuation-separated clauses are joined until a chunk reaches
+    ``join_tokens`` (default ``DEFAULT_JOIN_TOKENS``), never exceeding
+    ``max_tokens`` (default ``DEFAULT_CHUNK_TOKENS``); a unit already at or
+    above ``join_tokens`` stays on its own. A clause longer than ``max_tokens``
+    is split into words and rejoined by the same rule. A text that ends without
+    a mark gets a full stop (``finished``). Unsupported characters are
+    skipped by the Chinese front end; when nothing at all can be read,
+    ``NothingToPronounce`` is raised. Utterances that still exceed the frame
+    limit (for example at a very slow speed) are split further. The audio is
+    scaled down as a whole when it peaks above ``peak``, so that it can be
+    saved as 16-bit samples without clipping; ``peak=None`` returns the model's
+    output as it is."""
     limit = max(12, min(int(max_tokens or DEFAULT_CHUNK_TOKENS), model.config.max_tokens))
+    join_limit = max(2, min(int(join_tokens or DEFAULT_JOIN_TOKENS), limit))
     waves, spoken = [], []
 
     def read(piece):
@@ -304,7 +353,7 @@ def speak_text(model, text, voice, speed=1.0, pitch_shift=0.0, seed=0, pitch_ran
         except NothingToPronounce:
             return
         if len(phones) > limit:
-            parts = _split_to_limit(piece, limit)
+            parts = _split_to_limit(piece, limit, join_limit)
             if len(parts) == 1 and parts[0].strip() == piece:
                 if len(phones) > model.config.max_tokens:
                     raise ValueError(f"text cannot be split into short enough utterances: {piece[:40]!r}")
@@ -312,10 +361,12 @@ def speak_text(model, text, voice, speed=1.0, pitch_shift=0.0, seed=0, pitch_ran
                 for part in parts:
                     read(part)
                 return
+        piece = _with_boundary_pause(piece)
+        phones = phonemize(piece)
         try:
             wave, _ = _voice(model, phones, voice, speed, pitch_shift, seed + len(waves), pitch_range)
         except UtteranceTooLong:
-            parts = _split_for_retry(piece, limit)
+            parts = _split_for_retry(piece, limit, join_limit)
             if not parts:
                 raise ValueError(f"text is too long to speak even after splitting: {piece[:40]!r}")
             for part in parts:
@@ -324,7 +375,7 @@ def speak_text(model, text, voice, speed=1.0, pitch_shift=0.0, seed=0, pitch_ran
         waves.append(wave)
         spoken.append(phones)
 
-    for piece in chunk_text(text, limit):
+    for piece in chunk_text(text, limit, join_limit):
         read(piece)
     if not waves:
         raise NothingToPronounce(NOTHING_TO_READ)
@@ -345,7 +396,9 @@ def main():
     parser.add_argument("--pitch-shift", type=float, default=0, help="Added to log F0 (0.058 is about one semitone)")
     parser.add_argument("--pitch-range", type=float, default=1, help="Scale pitch movement around the utterance mean (1 = as predicted)")
     parser.add_argument("--max-chunk-tokens", type=int, default=DEFAULT_CHUNK_TOKENS,
-                        help="Maximum phoneme tokens per utterance before splitting long text")
+                        help="Hard ceiling for packed chunks and split threshold for long unpunctuated clauses")
+    parser.add_argument("--join-chunk-tokens", type=int, default=DEFAULT_JOIN_TOKENS,
+                        help="Stop joining clauses or words once a chunk reaches this many tokens")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--frontend", choices=FRONTENDS, help="Phonemizer (default: TINY_VOCA_FRONTEND, else the one the checkpoint was trained with)")
     parser.add_argument("--allow-frontend-mismatch", action="store_true",
@@ -361,7 +414,8 @@ def main():
     try:
         raw, spoken = speak_text(model, text, args.voice, args.speed, args.pitch_shift,
                                  pitch_range=args.pitch_range, peak=None,
-                                 max_tokens=args.max_chunk_tokens)
+                                 max_tokens=args.max_chunk_tokens,
+                                 join_tokens=args.join_chunk_tokens)
     except NothingToPronounce:
         parser.exit(1, f"{NOTHING_TO_READ}. No file was written.\n")
     wave = limit_peak(raw)

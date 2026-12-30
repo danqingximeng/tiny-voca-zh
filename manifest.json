@@ -21,8 +21,8 @@
   },
   {
     "path": "README.md",
-    "sha256": "91f55f8cc120050007e07e05501693e43f6bcb6d0e0a93f59bd73564485223ac",
-    "size": 9988
+    "sha256": "1f79cc91d3fc861a4397f467ca0eee38ae07b41aeb9c00599b2a03421e099298",
+    "size": 10623
   },
   {
     "path": "config.json",
@@ -96,8 +96,8 @@
   },
   {
     "path": "src/tiny_voca/infer.py",
-    "sha256": "1e1c85b807028d292bc81bf87d34ef41dedf203dabd962f3e8c8ad0dc1e0544e",
-    "size": 15930
+    "sha256": "9f94536d4dcd1a1d23550f2b79f7171d027cac928f59276e261ac49e46063f5f",
+    "size": 18630
   },
   {
     "path": "src/tiny_voca/inspect.py",
@@ -151,13 +151,13 @@
   },
   {
     "path": "src/tiny_voca/zh_text.py",
-    "sha256": "48756db81d6ea34b99318824e395a222f8d093a5e228f9c87666312137d22976",
-    "size": 12051
+    "sha256": "79101d91479142f6739d4adc8917d42880bb8ca674ae5bc538bf359a9c56b9da",
+    "size": 12754
   },
   {
     "path": "tests/test_chinese_frontend.py",
-    "sha256": "9bd8508de7f2b2acb91b8a2a6f0e0bcfca5d14b406095d2991d2411b8b3edff6",
-    "size": 4153
+    "sha256": "c51fa80e9934cebbb9760d02c7f113f02a1aca959cfde22c1d98fd1c00028afc",
+    "size": 7649
   },
   {
     "path": "tests/test_voice_aliases.py",
