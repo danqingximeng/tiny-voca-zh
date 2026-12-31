@@ -21,7 +21,7 @@ from tiny_voca.server import (
     list_models,
     list_voices,
 )
-from tiny_voca.text import NothingToPronounce, UncoveredText
+from tiny_voca.text import NothingToPronounce
 
 
 class FakeModel:
@@ -89,13 +89,6 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as caught:
             create_speech(SpeechRequest(input="你好", response_format="ogg"))
         self.assertEqual(caught.exception.status_code, 400)
-
-        with patch("tiny_voca.server.get_model", return_value=FakeModel()), \
-                patch("tiny_voca.server.speak_text", side_effect=UncoveredText(["Ж"])):
-            with self.assertRaises(HTTPException) as caught:
-                create_speech(SpeechRequest(input="你好 Ж"))
-        self.assertEqual(caught.exception.status_code, 400)
-        self.assertIn("cannot be pronounced", caught.exception.detail)
 
         with patch("tiny_voca.server.get_model", return_value=FakeModel()), \
                 patch("tiny_voca.server.speak_text", side_effect=NothingToPronounce("empty")):

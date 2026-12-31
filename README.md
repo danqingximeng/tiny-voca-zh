@@ -218,9 +218,11 @@ open("speech.wav", "wb").write(reply.content)
   `--device cpu|cuda|auto` (or `TINY_VOCA_DEVICE`), `--host`, `--port`,
   `--max-input-chars` (or `TINY_VOCA_MAX_INPUT_CHARS`, default 10000).
 - **Text handling:** text normalization, punctuation, number/unit conversion and
-  pronunciation follow the bundled v2 front end. Input containing content the
-  front end cannot pronounce (for example Cyrillic letters) returns a 400 error
-  instead of being silently skipped.
+  pronunciation follow the bundled v2 front end. Curated emoji are read as
+  Chinese words; other decorative emoji between readable text become a comma
+  pause (runs of emoji collapse to one). Characters the front end cannot
+  pronounce (for example Cyrillic letters) are skipped, and the readable part is
+  spoken; input with nothing pronounceable returns a 400 error.
 
 ## Evaluation
 
@@ -249,8 +251,8 @@ The detailed per-sentence JSON is in `eval/cer_result.json`.
 - The front-end avoids several dictionary-context weaknesses in training data,
   but some rare polyphone contexts remain imperfect.
 - The model is a two-voice read-aloud TTS. It does not support emotion/style
-  control and does not automatically split long documents beyond the
-  sentence/phrase splitting in the inference code.
+  control; long text is split by sentences/clauses and, only when a single
+  unpunctuated piece exceeds the model limit, between words.
 - All CER numbers are ASR-based measurements, not human word-by-word transcription.
 
 ## License and attribution

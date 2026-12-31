@@ -201,7 +201,7 @@ _PATTERN = re.compile("|".join((
     r"(?P<degree>(?<=\d)°(?![CF]))",
     r"(?P<letter_plusplus>(?P<pp_letter>[A-Za-z])\+\+)",
     r"(?P<amp>&)",
-    rf"(?P<range>(?<!\d)(?P<first>{_NUMBER})\s*[-~～]\s*(?P<second>{_NUMBER})(?!\d))",
+    rf"(?P<range>(?<!\d)(?P<first>{_NUMBER})\s*[-~～]\s*(?P<second>{_NUMBER})(?:\s*(?P<runit>{_UNIT_ALTERNATION})(?![A-Za-z0-9]))?(?!\d))",
     rf"(?P<number>(?<!\d)(?P<num>{_NUMBER}))",
 )), re.UNICODE)
 
@@ -516,7 +516,10 @@ def _replace(match):
     if match.group("amp"):
         return "和"
     if match.group("range"):
-        return _cardinal_decimal_zh(match.group("first")) + "到" + _cardinal_decimal_zh(match.group("second"))
+        unit = match.group("runit")
+        return (_cardinal_decimal_zh(match.group("first")) + "到"
+                + _cardinal_decimal_zh(match.group("second"))
+                + (_UNIT_WORDS[unit] if unit else ""))
     return _number_zh(match)
 
 

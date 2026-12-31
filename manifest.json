@@ -21,8 +21,8 @@
   },
   {
     "path": "README.md",
-    "sha256": "b0816108f02d4aa3f7761f44e584345a32e1c6cabb4113e4a1fed792f1163980",
-    "size": 10097
+    "sha256": "2116bfcaf0e4b096f288a5e92d9d0fd39a6a50cef8006bd3e55d9ec859f71197",
+    "size": 10288
   },
   {
     "path": "config.json",
@@ -96,8 +96,8 @@
   },
   {
     "path": "src/tiny_voca/infer.py",
-    "sha256": "a8e6442030e55b8b6b35f90626e6e0a337b34eb4037dce5b8af6feec26719a9f",
-    "size": 10752
+    "sha256": "1fe55d66d56b628a2a7eafecc153700d67b8587ddf8c99f6317679058aca4d65",
+    "size": 10789
   },
   {
     "path": "src/tiny_voca/inspect.py",
@@ -131,8 +131,8 @@
   },
   {
     "path": "src/tiny_voca/server.py",
-    "sha256": "a9a0c3a0900e067f9486258c2a573c2ed0b8972bcad7597ec000b62a3f85b88a",
-    "size": 11621
+    "sha256": "6a188e4079c951df319ce608423caeea8536f670df4c2b397c61f6b7fef2c7ed",
+    "size": 11350
   },
   {
     "path": "src/tiny_voca/text.py",
@@ -146,18 +146,23 @@
   },
   {
     "path": "src/tiny_voca/zh_text.py",
-    "sha256": "69c82db04d54db5bb9c256e2328b938eb1c6699c4aa931851e35d89a0ee3e664",
-    "size": 16209
+    "sha256": "c7c9b3ce9f4b1373b2faf5f62e44e3e6b550be8897d8165e0efb4ff67eb2fca7",
+    "size": 17399
   },
   {
     "path": "src/tiny_voca/zh_tn.py",
-    "sha256": "388e26e91085909f516f3c0afcc1117c38fe970bcb499892d8c4d23601ab8a76",
-    "size": 22763
+    "sha256": "0ebf13f6c3c6ffde8934a1d21e2cc49f21b34d4bd6d632b93fc4ab9703c17c62",
+    "size": 22924
+  },
+  {
+    "path": "tests/test_chinese_frontend.py",
+    "sha256": "0da1a48d70fa312a5fa3fd5bd037b281feecd6f216240a840b9b24bea6faa47a",
+    "size": 4233
   },
   {
     "path": "tests/test_server.py",
-    "sha256": "97be1ca13b4003e1bea42a967e66a2e136d163025418602fabb38693b08067e6",
-    "size": 4389
+    "sha256": "dffae6cfbf6bc89abbf7d3b38ca9670584e586e9f3a9d33d7daa1fbd54865e61",
+    "size": 3950
   },
   {
     "path": "tiny-voca-zh.pt",

@@ -5,14 +5,13 @@ import re
 import torch
 from .config import CHECKPOINT_FORMAT, Config
 from .model import TinyVoca, UtteranceTooLong
-from .text import FRONTEND_VARIABLE, FRONTENDS, NothingToPronounce, UncoveredText, frontend_fingerprint, phonemize, set_frontend
+from .text import FRONTEND_VARIABLE, FRONTENDS, NothingToPronounce, frontend_fingerprint, phonemize, set_frontend
 
 # The loudest sample of the audio that ``speak_text`` and the command return.
 PEAK = 0.99
 # Said when no sentence of a text could be read.
 CHINESE_ONLY = "qora-voca-zh 只朗读中文。这段文本没有可朗读的中文内容，未生成音频文件。"
 ENGLISH_ONLY = CHINESE_ONLY  # kept under the upstream name for callers
-UNCOVERED = "qora-voca-zh 无法朗读部分文本（未覆盖）：{spans}。未生成音频文件。"
 _SPACE = re.compile("[\\s" + chr(0xFEFF) + "]+")    # JavaScript's \s, which the demo uses, takes U+FEFF too
 _SENTENCE_END = re.compile(r"(?<=[。！？…])")
 _NOT_AN_END = re.compile(r"(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|no|inc|ltd|co|e\.g|i\.e|a\.m|p\.m)|\b[A-Z])\.$",
@@ -86,6 +85,16 @@ def shorter(text):
         return pieces
     if len(text) < 2:
         return []
+    import jieba
+    words = list(jieba.cut(text))
+    if len(words) > 1:
+        half = len(text) / 2
+        boundaries, offset = [], 0
+        for word in words[:-1]:
+            offset += len(word)
+            boundaries.append(offset)
+        cut = min(boundaries, key=lambda pos: abs(pos - half))
+        return [text[:cut], text[cut:]]
     half = (len(text) + 1) // 2
     return [text[:half], text[half:]]
 
@@ -129,11 +138,10 @@ def speak_text(model, text, voice, speed=1.0, pitch_shift=0.0, seed=0, pitch_ran
     ends without a mark gets a full stop (``finished``). A sentence
     too long for one call of the model (``max_tokens`` phonemes or
     ``max_frames`` frames) is cut after commas, then between words. A sentence
-    with nothing to pronounce (punctuation or signs only) is skipped;
-    a sentence with uncovered content (Cyrillic, Greek, Arabic, Hebrew, Thai,
-    Devanagari, private-use, ...) is refused with ``UncoveredText`` instead of
-    being skipped; when no sentence could be read, ``NothingToPronounce`` says
-    so. The audio is
+    with nothing to pronounce (punctuation or signs only) is skipped, and
+    characters without a spoken form are skipped and reported in each
+    utterance's ``skipped``; when no sentence could be read,
+    ``NothingToPronounce`` says so. The audio is
     scaled down as a whole when it peaks above ``peak``, so that it can be
     saved as 16-bit samples without clipping; ``peak=None`` returns the
     model's output as it is."""
@@ -194,8 +202,6 @@ def main():
     text = args.text if args.text is not None else args.text_file.read_text(encoding="utf-8")
     try:
         raw, spoken = speak_text(model, text, args.voice, args.speed, args.pitch_shift, pitch_range=args.pitch_range, peak=None)
-    except UncoveredText as error:
-        parser.exit(2, UNCOVERED.format(spans="、".join(error.spans)) + "\n")
     except NothingToPronounce:
         parser.exit(1, f"{CHINESE_ONLY}\n")
     wave = limit_peak(raw)

@@ -208,7 +208,9 @@ def _is_control(char):
 
 
 def _strip_decorative(text):
-    """Substitute curated emoji, drop decorative characters, and report visible ones."""
+    """Substitute curated emoji, turn uncurated emoji clusters into a pause,
+    drop invisible characters, and report only visible characters that were
+    dropped."""
     out, skipped, seen = [], [], set()
     i = 0
     while i < len(text):
@@ -221,11 +223,35 @@ def _strip_decorative(text):
         if _in_ranges(code, _INVISIBLE_RANGES):
             i += 1
             continue
-        if _is_control(char) or _in_ranges(code, _DECORATIVE_RANGES):
+        if _is_control(char):
             if char not in seen:
                 seen.add(char)
                 skipped.append(char)
             i += 1
+            continue
+        if _in_ranges(code, _DECORATIVE_RANGES):
+            j = i
+            while j < len(text):
+                current = text[j]
+                if current in _EMOJI_WORDS:
+                    break
+                current_code = ord(current)
+                if (_in_ranges(current_code, _DECORATIVE_RANGES)
+                        or _in_ranges(current_code, _INVISIBLE_RANGES)
+                        or _is_control(current) or current.isspace()):
+                    if _is_control(current) and current not in seen:
+                        seen.add(current)
+                        skipped.append(current)
+                    j += 1
+                    continue
+                break
+            while out and out[-1].isspace():
+                out.pop()
+            prev_char = out[-1] if out else ""
+            next_char = text[j] if j < len(text) else ""
+            if prev_char.isalnum() and (next_char.isalnum() or next_char in _EMOJI_WORDS):
+                out.append("，")
+            i = j
             continue
         out.append(char)
         i += 1
@@ -237,22 +263,20 @@ def normalize_text(text):
     text = _pair_ascii_quotes(text).translate(_PUNCT_TRANSLATE)
     text = text.replace("〇", "零")
     text = re.sub(r"\.{3,}|。{3,}", "…", text)
+    text = re.sub(r"([，。？！；：、])\1+", r"\1", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _uncovered_runs(text):
-    """Consecutive runs of characters the front end has no spoken form for."""
-    runs, current = [], []
+def _remove_uncovered(text):
+    """Drop characters the front end has no spoken form for, returning them
+    separately so callers can report what was skipped."""
+    kept, removed = [], []
     for char in text:
         if char in _PUNCT_CHARS or char.isspace() or _CJK.match(char):
-            if current:
-                runs.append("".join(current))
-                current = []
+            kept.append(char)
         else:
-            current.append(char)
-    if current:
-        runs.append("".join(current))
-    return runs
+            removed.append(char)
+    return "".join(kept), removed
 
 
 def chunks(text):
@@ -313,7 +337,7 @@ def _piece_words(piece, gaps=None):
     """CJK piece -> list of syllable lists (jieba words).
 
     Tokens pypinyin cannot turn into a TONE3 syllable are appended to ``gaps``
-    so ``phonemize`` can refuse them instead of dropping them silently.
+    so ``phonemize`` can skip them and report them.
     """
     from pypinyin import lazy_pinyin, Style
     import jieba
@@ -349,7 +373,7 @@ def tokenize(pieces):
                 stress.append(0)
             continue
         for word in value:
-            if symbols[-1] in PHONE_SET or symbols[-1] == UNK:
+            if symbols[-1] in PHONE_SET:
                 symbols.append(SP)
                 stress.append(0)
             for syl in word:
@@ -357,15 +381,13 @@ def tokenize(pieces):
                     phones, tone = syllable_phones(syl)
                 except KeyError:
                     unknown.append(syl)
-                    symbols.append(UNK)
-                    stress.append(0)
                     continue
                 for ph in phones:
                     symbols.append(ph)
                     stress.append(tone if ph in VOWEL_SET else 0)
     symbols.append(EOS)
     stress.append(0)
-    if not any(s in PHONE_SET or s == UNK for s in symbols):
+    if not any(s in PHONE_SET for s in symbols):
         raise NothingToPronounce("the text has nothing to pronounce")
     return Phonemized(tuple(symbols), tuple(SYMBOL_TO_ID[s] for s in symbols), tuple(stress), tuple(unknown))
 
@@ -375,9 +397,10 @@ def phonemize(text):
         raise ValueError("text must not be empty")
     cleaned, skipped = _strip_decorative(text)
     prepared = normalize_text(text_normalize(cleaned))
-    uncovered = _uncovered_runs(prepared)
-    if uncovered:
-        raise UncoveredText(uncovered)
+    prepared, removed = _remove_uncovered(prepared)
+    if removed:
+        extra = tuple(char for char in removed if not char.isspace())
+        skipped = tuple(dict.fromkeys((*skipped, *extra)))
     pieces, gaps = [], []
     for punctuation, piece in chunks(prepared):
         if punctuation:
@@ -387,10 +410,11 @@ def phonemize(text):
             if words:
                 pieces.append((False, words))
     if gaps:
-        raise UncoveredText(gaps)
+        extra = tuple(char for gap in gaps for char in str(gap) if not char.isspace())
+        skipped = tuple(dict.fromkeys((*skipped, *extra)))
     phon = tokenize(pieces)
     if phon.unknown:
-        raise UncoveredText(phon.unknown)
+        skipped = tuple(dict.fromkeys((*skipped, *phon.unknown)))
     return replace(phon, skipped=skipped)
 
 

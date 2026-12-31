@@ -35,7 +35,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .infer import load_model as load_tts_model, speak_text
-from .text import NothingToPronounce, UncoveredText
+from .text import NothingToPronounce
 
 MODEL_ID = "tiny-voca-zh"
 DEFAULT_VOICE = "zhf"
@@ -298,12 +298,6 @@ def create_speech(request: SpeechRequest):
                 pitch_shift=request.pitch_shift,
                 pitch_range=request.pitch_range,
             )
-        except UncoveredText as error:
-            spans = "、".join(error.spans)
-            raise HTTPException(
-                status_code=400,
-                detail=f"Input contains text that cannot be pronounced: {spans}",
-            ) from error
         except NothingToPronounce as error:
             raise HTTPException(
                 status_code=400,
