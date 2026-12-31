@@ -21,8 +21,8 @@
   },
   {
     "path": "README.md",
-    "sha256": "f75709854e8e4786599c424a32d1cf6263f3a8e25aec08363e54319d2abe3d34",
-    "size": 7159
+    "sha256": "b0816108f02d4aa3f7761f44e584345a32e1c6cabb4113e4a1fed792f1163980",
+    "size": 10097
   },
   {
     "path": "config.json",
@@ -41,13 +41,13 @@
   },
   {
     "path": "pyproject.toml",
-    "sha256": "96cf1d22bfa0057e8c9cfb9fa6c0a275d81ccc1019e60ca419a9db84f254b1b2",
-    "size": 616
+    "sha256": "6940f87fb8780776999d377d20b5259364eb47a6666831eff21ddf0cc014b32a",
+    "size": 1063
   },
   {
     "path": "requirements.txt",
-    "sha256": "46fc27f614de07344525c39ac1c1768523bd94b404021009d717c8e9f6eacfb9",
-    "size": 102
+    "sha256": "1161b772ec50ca9fdd4bf0e9e4fa9b3a41ce60fc3b9fb23d8196da85a1f35e5b",
+    "size": 152
   },
   {
     "path": "samples/sample_F.wav",
@@ -63,41 +63,6 @@
     "path": "src/tiny_voca/__init__.py",
     "sha256": "1488f2843cce186453f4e61c2d8a1ef22306a95a203344a0edcedf0671b27d47",
     "size": 402
-  },
-  {
-    "path": "src/tiny_voca/__pycache__/__init__.cpython-312.pyc",
-    "sha256": "8c605a01471aba67b169b32c920d4c1cba96a42d9c9951e4db52c9abb989bfa0",
-    "size": 604
-  },
-  {
-    "path": "src/tiny_voca/__pycache__/config.cpython-312.pyc",
-    "sha256": "cb0b1ca61cefacfb7f5a0b49827f600c5454b85f86079c7ef16e7f6db1d616b3",
-    "size": 6798
-  },
-  {
-    "path": "src/tiny_voca/__pycache__/infer.cpython-312.pyc",
-    "sha256": "aa705a2c8807b88f190cfe6dad0417cfed9b9934416101ca326c788e3e75e820",
-    "size": 16113
-  },
-  {
-    "path": "src/tiny_voca/__pycache__/model.cpython-312.pyc",
-    "sha256": "d0059f36971f773c7517cdd80b7d19b3273d5e73c9f5d68869b8a3e731bafe03",
-    "size": 37322
-  },
-  {
-    "path": "src/tiny_voca/__pycache__/text.cpython-312.pyc",
-    "sha256": "d009b78fbe57642ce2a7497c9c8148f3744c9d06d249fb92e48d368c90cda650",
-    "size": 1593
-  },
-  {
-    "path": "src/tiny_voca/__pycache__/zh_text.cpython-312.pyc",
-    "sha256": "8947cc4647b711be55732bcfcb6b11fbf02d22cffd1ee6264b8131f5e6132c5b",
-    "size": 22849
-  },
-  {
-    "path": "src/tiny_voca/__pycache__/zh_tn.cpython-312.pyc",
-    "sha256": "e08c7e30b13546326c653c3515150a63b07f3e383ec1dcb72787a55d74e42668",
-    "size": 33011
   },
   {
     "path": "src/tiny_voca/align.py",
@@ -165,6 +130,11 @@
     "size": 7829
   },
   {
+    "path": "src/tiny_voca/server.py",
+    "sha256": "a9a0c3a0900e067f9486258c2a573c2ed0b8972bcad7597ec000b62a3f85b88a",
+    "size": 11621
+  },
+  {
     "path": "src/tiny_voca/text.py",
     "sha256": "984bf5ebeafe8fd16b583c6033e3655f5bae3fcfabf82ef2d003f47c1d3613fb",
     "size": 901
@@ -183,6 +153,11 @@
     "path": "src/tiny_voca/zh_tn.py",
     "sha256": "388e26e91085909f516f3c0afcc1117c38fe970bcb499892d8c4d23601ab8a76",
     "size": 22763
+  },
+  {
+    "path": "tests/test_server.py",
+    "sha256": "97be1ca13b4003e1bea42a967e66a2e136d163025418602fabb38693b08067e6",
+    "size": 4389
   },
   {
     "path": "tiny-voca-zh.pt",

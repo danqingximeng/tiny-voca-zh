@@ -17,10 +17,24 @@ dependencies = [
   "cn2an>=0.5.24,<1",
   "jieba>=0.42.1,<1",
   "pypinyin>=0.55.0,<1",
+  "fastapi>=0.110,<1",
+  "uvicorn>=0.27,<1",
+  "pydantic>=2,<3",
 ]
 
 [project.scripts]
 tiny-voca-zh = "tiny_voca.infer:main"
+tiny-voca-zh-server = "tiny_voca.server:main"
+
+# Use CPU-only PyTorch wheels even when installing with plain `uv tool install -e .`.
+# The index is explicit, so it only serves torch; all other packages stay on the default index.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -106,11 +106,27 @@ One fixed sample per voice, synthesized with the v2 weights:
 
 ## Installation
 
+With `uv`, one command installs the project and its CLI commands into an isolated
+environment. `pyproject.toml` pins PyTorch to the CPU-only wheel index, so no CUDA
+dependencies are downloaded:
+
+```bash
+uv tool install -e .
+```
+
+Run the command again after changing `pyproject.toml`.
+
+For a virtual environment instead:
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+Plain `pip` does not read uv's index settings. To avoid CUDA wheels there, install
+CPU-only PyTorch first:
+`pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 ## Python inference
 
@@ -149,6 +165,62 @@ if no GPU is available. The CLI can also take `--text-file` for longer input.
 | `--speed` | 1.0 | Speaking rate |
 | `--pitch-shift` | 0 | Added to log F0. 0.058 is about one semitone. |
 | `--pitch-range` | 1.0 | Scales pitch movement around the utterance mean. |
+
+## OpenAI-compatible API server
+
+The repository includes a small OpenAI-compatible HTTP API server (no browser UI):
+
+```bash
+# after `uv tool install -e .` (or set TINY_VOCA_CHECKPOINT=/path/to/tiny-voca-zh.pt)
+tiny-voca-zh-server --host 127.0.0.1 --port 22088 --device cpu
+
+# or from the repository root with dependencies installed:
+PYTHONPATH=src python -m tiny_voca.server --host 127.0.0.1 --port 22088 --device cpu
+```
+
+OpenAI-style request:
+
+```bash
+curl -sS http://127.0.0.1:22088/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"tiny-voca-zh","input":"你好，欢迎使用。","voice":"zhf","response_format":"wav"}' \
+  -o speech.wav
+```
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:22088/v1", api_key="not-needed")
+reply = client.audio.speech.create(
+    model="tiny-voca-zh",
+    voice="zhf",
+    input="你好，欢迎使用 tiny-voca-zh。",
+    response_format="wav",
+)
+open("speech.wav", "wb").write(reply.content)
+```
+
+- **Endpoints:** `POST /v1/audio/speech`, `GET /v1/audio/voices`,
+  `GET /v1/models`, `GET /health`, `GET /docs`.
+- **Voices:** `zhf` (female, checkpoint speaker `F`) and `zhm` (male,
+  checkpoint speaker `M`); aliases `女` and `男`. Voice names are
+  case-insensitive for ASCII. `GET /v1/audio/voices` returns
+  `{"voices": [{"id": "zhf", "name": "zhf"}, ...], "default_voice": "zhf"}`;
+  add `?legacy=true` for `{"voices": ["zhf", "zhm"]}`.
+- **Request fields:** `input` (required), `voice` (default `zhf`),
+  `response_format` (`wav`, `mp3`, `opus`, `aac`, `flac`, `pcm`; default
+  `wav`), `speed` (0.25–4.0; default 1.0), `model` (accepted and ignored for
+  OpenAI client compatibility; default `tiny-voca-zh`), plus optional
+  `pitch_shift`, `pitch_range` and `stream`. Extra OpenAI fields are ignored.
+- **Formats:** `wav`, `flac` and raw 24 kHz 16-bit mono `pcm` work without
+  extra tools; `mp3`, `opus` and `aac` use `ffmpeg` if it is on `PATH`.
+- **Options:** `--checkpoint PATH` (or `TINY_VOCA_CHECKPOINT`),
+  `--device cpu|cuda|auto` (or `TINY_VOCA_DEVICE`), `--host`, `--port`,
+  `--max-input-chars` (or `TINY_VOCA_MAX_INPUT_CHARS`, default 10000).
+- **Text handling:** text normalization, punctuation, number/unit conversion and
+  pronunciation follow the bundled v2 front end. Input containing content the
+  front end cannot pronounce (for example Cyrillic letters) returns a 400 error
+  instead of being silently skipped.
 
 ## Evaluation
 
