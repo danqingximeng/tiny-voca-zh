@@ -223,6 +223,10 @@ open("speech.wav", "wb").write(reply.content)
   pause (runs of emoji collapse to one). Characters the front end cannot
   pronounce (for example Cyrillic letters) are skipped, and the readable part is
   spoken; input with nothing pronounceable returns a 400 error.
+- **Noise processing:** female voice (F/zhf) inference applies a fixed
+  low-mid harmonic-branch shelf (300→2500 Hz, -12 dB) to reduce the v2 electrical
+  buzz; the noise branch is unchanged and the male voice is not processed. The
+  female voice is slightly darker.
 
 ## Evaluation
 

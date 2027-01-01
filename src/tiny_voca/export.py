@@ -133,7 +133,7 @@ class Exportable(nn.Module):
         wave = core + (harmonics - whole) * torch.cos((whole + 1) * theta)
         return wave * torch.sqrt(2.0 / harmonics)
 
-    def _vocoder(self, hidden, f0, total, noise):
+    def _vocoder(self, hidden, f0, total, noise, harmonic_eq=None):
         c = self.model.config
         v = self.model.vocoder
         last = total - 1
@@ -149,6 +149,9 @@ class Exportable(nn.Module):
         gain = h[..., split:].flatten(1).index_select(1, sub)[..., None]
         envelope = torch.cat((envelope[..., :1] + gain, envelope[..., 1:]), dim=-1)
         harmonic_real, harmonic_imaginary = self._response(envelope, self.harmonic_real, self.harmonic_imaginary)
+        if harmonic_eq is not None:
+            harmonic_real = harmonic_real * harmonic_eq
+            harmonic_imaginary = harmonic_imaginary * harmonic_eq
         # Noise branch.
         n = v.noise(hidden)
         steps = v.noise_steps
@@ -198,7 +201,12 @@ class Exportable(nn.Module):
         condition = torch.stack((pitch.clamp(-2.0, 1.5), voiced, prosody[..., 2].clamp(-4.5, 3.0)), dim=-1)
         acoustic = m.acoustic_stack(prosody_hidden + m.prosody_projection(condition), frame_mask)
         f0 = (c.pitch_reference_hz * torch.exp(pitch + pitch_shift)).clamp(c.f0_min, c.f0_max)
-        return self._vocoder(acoustic, f0, total, noise), durations
+        harmonic_eq = None
+        if "F" in c.speakers:
+            female = torch.tensor([c.speakers.index("F")], dtype=voice.dtype, device=voice.device)
+            mask = (voice == female).to(acoustic.dtype)[:, None, None]
+            harmonic_eq = 1.0 + (m.vocoder.harmonic_eq - 1.0) * mask
+        return self._vocoder(acoustic, f0, total, noise, harmonic_eq), durations
 
 
 def example_inputs(length=24):

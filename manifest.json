@@ -21,8 +21,8 @@
   },
   {
     "path": "README.md",
-    "sha256": "2116bfcaf0e4b096f288a5e92d9d0fd39a6a50cef8006bd3e55d9ec859f71197",
-    "size": 10288
+    "sha256": "7d796ec8680e59ac35c3cd7ac2e20d1e9ab8cb9b9f4925ea146ea61d07640295",
+    "size": 10557
   },
   {
     "path": "config.json",
@@ -91,8 +91,8 @@
   },
   {
     "path": "src/tiny_voca/export.py",
-    "sha256": "6b269f477833e86c365c9b531fa7d75c8914d9b5e5f837dee86d394126d90d82",
-    "size": 13617
+    "sha256": "f6ff007d83ed8c7a631fa054d8285874199aff0cd9830f303122babde4b30631",
+    "size": 14102
   },
   {
     "path": "src/tiny_voca/infer.py",
@@ -116,8 +116,8 @@
   },
   {
     "path": "src/tiny_voca/model.py",
-    "sha256": "f2048e4c4a176edf69c7a5a16021b422caa2fdb76bb07ea48a99b03e26e74f03",
-    "size": 21190
+    "sha256": "38c4110671456478291aec84061af280fa037cd1064da85ac75be53c446589fd",
+    "size": 22041
   },
   {
     "path": "src/tiny_voca/prepare.py",
@@ -158,6 +158,11 @@
     "path": "tests/test_chinese_frontend.py",
     "sha256": "0da1a48d70fa312a5fa3fd5bd037b281feecd6f216240a840b9b24bea6faa47a",
     "size": 4233
+  },
+  {
+    "path": "tests/test_noise_eq.py",
+    "sha256": "a4fdd79fde74c82e8fd626a1900ca8b9cc2d9168a93bb2125c120b8cdc8c3110",
+    "size": 1767
   },
   {
     "path": "tests/test_server.py",

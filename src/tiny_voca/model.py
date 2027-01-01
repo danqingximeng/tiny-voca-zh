@@ -186,6 +186,11 @@ class SourceFilter(nn.Module):
         self.register_buffer("noise_lifter", lifter(c.noise_cep, 0), persistent=False)
         self.register_buffer("synth_window", torch.hann_window(c.synth_fft), persistent=False)
         self.register_buffer("noise_window", torch.hann_window(c.noise_fft), persistent=False)
+        # Low-mid harmonic shelf tuned by listening to reduce the v2 electrical buzz.
+        frequencies = torch.fft.rfftfreq(c.synth_fft, 1.0 / c.sample_rate)
+        position = (torch.log(frequencies.clamp_min(1.0) / 300.0) / math.log(2500.0 / 300.0)).clamp(0.0, 1.0)
+        position = 0.5 - 0.5 * torch.cos(math.pi * position)
+        self.register_buffer("harmonic_eq", torch.pow(10.0, -12.0 * position / 20.0), persistent=False)
 
     @staticmethod
     def _take(values, index):
@@ -204,7 +209,7 @@ class SourceFilter(nn.Module):
         # then the same whether it stands alone or is padded inside a batch.
         return filtered(F.pad(source, (0, fft // 2)), response, fft, hop, window)[:, :source.shape[-1]]
 
-    def forward(self, hidden, f0, lengths, noise=None, phase=None):
+    def forward(self, hidden, f0, lengths, noise=None, phase=None, harmonic_eq=None):
         c = self.config
         frames = hidden.shape[1]
         samples = frames * c.hop
@@ -221,6 +226,8 @@ class SourceFilter(nn.Module):
             anti = 0.5 * (self._take(h[..., c.cep_causal:split], here) + self._take(h[..., c.cep_causal:split], following)) * self.anti_lifter
             causal = torch.cat((causal[..., :1] + h[..., split:].flatten(1).gather(1, sub)[..., None], causal[..., 1:]), dim=-1)
             harmonic_response = cepstrum_response(causal, anti, c.synth_fft)
+            if harmonic_eq is not None:
+                harmonic_response = harmonic_response * harmonic_eq
             # Noise branch: one envelope per frame, four gains per frame for sharp consonants.
             n = self.noise(hidden)
             sub = self._subframes(frames, lengths, self.noise_steps)
@@ -375,5 +382,10 @@ class TinyVoca(nn.Module):
         pitch = prosody[..., 0] + pitch_shift
         if pitch_jitter > 0:
             pitch = pitch + self.pitch_wobble(pitch.shape, pitch_jitter, seed, pitch.device)
-        wave = self.vocoder(acoustic, self.frequency(pitch), frame_lengths, noise=noise.to(hidden.device))
+        harmonic_eq = None
+        if "F" in self.config.speakers:
+            female = self.config.speakers.index("F")
+            mask = (speakers == female).to(hidden.dtype)[:, None, None]
+            harmonic_eq = 1.0 + (self.vocoder.harmonic_eq - 1.0) * mask
+        wave = self.vocoder(acoustic, self.frequency(pitch), frame_lengths, noise=noise.to(hidden.device), harmonic_eq=harmonic_eq)
         return wave, frame_lengths * self.config.hop, {"durations": durations, "prosody": prosody, "frame_mask": frame_mask}
